@@ -1,0 +1,5229 @@
+openapi: 3.0.3
+info:
+  title: SMART BUSINESS OS API
+  version: 1.0.0
+  description: |
+    Enterprise Multi-Branch ERP + POS + Inventory + HR + Accounting API
+    
+    **Authentication**: Bearer token (JWT) in Authorization header
+    **Multi-branch**: `X-Branch-ID` header required for branch-scoped operations
+    **Idempotency**: `Idempotency-Key` header for POST/PUT/PATCH on financial endpoints
+  contact:
+    name: SMART BUSINESS OS Team
+  license:
+    name: Proprietary
+servers:
+  - url: https://api.smartbusinessos.com/v1
+    description: Production
+  - url: https://staging-api.smartbusinessos.com/v1
+    description: Staging
+  - url: http://localhost:3000/v1
+    description: Development
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+tags:
+  - name: auth
+    description: Authentication & authorization
+  - name: organizations
+    description: Organization & branch management
+  - name: users
+    description: User management, roles, permissions
+  - name: employees
+    description: Employee HR management
+  - name: attendance
+    description: Attendance tracking
+  - name: payroll
+    description: Payroll periods, wages, payments
+  - name: products
+    description: Product catalog, variants, pricing
+  - name: inventory
+    description: Stock balances, movements, adjustments
+  - name: warehouses
+    description: Warehouse management
+  - name: stock-counts
+    description: Inventory counting/auditing
+  - name: stock-transfers
+    description: Inter-branch stock transfers
+  - name: suppliers
+    description: Supplier management
+  - name: purchasing
+    description: Purchase orders, receipts, returns
+  - name: customers
+    description: Customer management
+  - name: sales
+    description: Sales, POS, payments, returns
+  - name: expenses
+    description: Expense tracking
+  - name: cash
+    description: Cash registers, sessions, transactions
+  - name: accounting
+    description: Chart of accounts, journal entries
+  - name: reports
+    description: Business reports & analytics
+  - name: notifications
+    description: Notification center
+  - name: audit
+    description: Audit logs
+  - name: sync
+    description: Offline synchronization
+  - name: backup
+    description: Backup & restore
+  - name: settings
+    description: System settings
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    BranchId:
+      name: X-Branch-ID
+      in: header
+      description: Branch context for multi-branch operations
+      required: true
+      schema:
+        type: string
+        format: uuid
+    OrganizationId:
+      name: X-Organization-ID
+      in: header
+      description: Organization context (optional, derived from token)
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Unique key for idempotent requests (max 100 chars)
+      schema:
+        type: string
+        maxLength: 100
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    SortBy:
+      name: sort_by
+      in: query
+      schema:
+        type: string
+    SortOrder:
+      name: sort_order
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: desc
+    DateFrom:
+      name: date_from
+      in: query
+      schema:
+        type: string
+        format: date
+    DateTo:
+      name: date_to
+      in: query
+      schema:
+        type: string
+        format: date
+    Search:
+      name: search
+      in: query
+      schema:
+        type: string
+    Status:
+      name: status
+      in: query
+      schema:
+        type: string
+
+  schemas:
+    # ============================================================
+    # COMMON SCHEMAS
+    # ============================================================
+    UUID:
+      type: string
+      format: uuid
+    DateTime:
+      type: string
+      format: date-time
+    Date:
+      type: string
+      format: date
+    Decimal:
+      type: string
+      pattern: '^-?\d+(\.\d{1,6})?$'
+      description: Decimal as string to preserve precision
+    Money:
+      type: string
+      pattern: '^-?\d+(\.\d{1,2})?$'
+      description: Money amount as string (2 decimal places)
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+        total_pages:
+          type: integer
+        has_next:
+          type: boolean
+        has_prev:
+          type: boolean
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+        timestamp:
+          type: string
+          format: date-time
+        path:
+          type: string
+    Success:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        message:
+          type: string
+        data:
+          type: object
+    ListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    # ============================================================
+    # AUTH SCHEMAS
+    # ============================================================
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        mfa_code:
+          type: string
+          pattern: '^\d{6}$'
+        remember_me:
+          type: boolean
+          default: false
+    LoginResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          description: Access token lifetime in seconds
+        user:
+          $ref: '#/components/schemas/User'
+        permissions:
+          type: array
+          items:
+            type: object
+            properties:
+              resource:
+                type: string
+              action:
+                type: string
+              branch_scope:
+                type: string
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    MfaSetupResponse:
+      type: object
+      properties:
+        secret:
+          type: string
+        qr_code_url:
+          type: string
+        backup_codes:
+          type: array
+          items:
+            type: string
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    PasswordResetConfirm:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          format: password
+
+    # ============================================================
+    # ORGANIZATION & BRANCH SCHEMAS
+    # ============================================================
+    Organization:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        timezone:
+          type: string
+        language:
+          type: string
+        logo_url:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        tax_number:
+          type: string
+        commercial_register:
+          type: string
+        settings:
+          type: object
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    OrganizationCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          default: EGP
+        timezone:
+          type: string
+          default: Africa/Cairo
+        language:
+          type: string
+          default: ar
+    OrganizationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        timezone:
+          type: string
+        language:
+          type: string
+        logo_url:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        tax_number:
+          type: string
+        commercial_register:
+          type: string
+        settings:
+          type: object
+
+    Branch:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        manager_id:
+          $ref: '#/components/schemas/UUID'
+        status:
+          type: string
+          enum: [active, inactive, closed]
+        working_hours:
+          type: object
+        settings:
+          type: object
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    BranchCreate:
+      type: object
+      required: [name, code]
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        manager_id:
+          $ref: '#/components/schemas/UUID'
+        working_hours:
+          type: object
+        settings:
+          type: object
+    BranchUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        manager_id:
+          $ref: '#/components/schemas/UUID'
+        status:
+          type: string
+          enum: [active, inactive, closed]
+        working_hours:
+          type: object
+        settings:
+          type: object
+
+    BranchSettings:
+      type: object
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        pos_settings:
+          type: object
+        inventory_settings:
+          type: object
+        accounting_settings:
+          type: object
+        hr_settings:
+          type: object
+        notification_settings:
+          type: object
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # USER & RBAC SCHEMAS
+    # ============================================================
+    Role:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        description:
+          type: string
+        is_system:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+    RoleCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        description:
+          type: string
+    Permission:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        role_id:
+          $ref: '#/components/schemas/UUID'
+        resource:
+          type: string
+        action:
+          type: string
+        branch_scope:
+          type: string
+          enum: [own, all, assigned]
+        conditions:
+          type: object
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+    PermissionCreate:
+      type: object
+      required: [resource, action]
+      properties:
+        resource:
+          type: string
+        action:
+          type: string
+        branch_scope:
+          type: string
+          enum: [own, all, assigned]
+          default: own
+        conditions:
+          type: object
+    User:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        username:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        full_name:
+          type: string
+        avatar_url:
+          type: string
+        role_id:
+          $ref: '#/components/schemas/UUID'
+        role:
+          $ref: '#/components/schemas/Role'
+        is_active:
+          type: boolean
+        last_login_at:
+          $ref: '#/components/schemas/DateTime'
+        mfa_enabled:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    UserCreate:
+      type: object
+      required: [username, password, role_id]
+      properties:
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        password:
+          type: string
+          format: password
+        full_name:
+          type: string
+        role_id:
+          $ref: '#/components/schemas/UUID'
+        branch_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+    UserUpdate:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        full_name:
+          type: string
+        avatar_url:
+          type: string
+        role_id:
+          $ref: '#/components/schemas/UUID'
+        is_active:
+          type: boolean
+        branch_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+    ChangePassword:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+        new_password:
+          type: string
+          format: password
+
+    # ============================================================
+    # EMPLOYEE & HR SCHEMAS
+    # ============================================================
+    Employee:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        employee_code:
+          type: string
+        name:
+          type: string
+        name_en:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        national_id:
+          type: string
+        position:
+          type: string
+        department:
+          type: string
+        hire_date:
+          $ref: '#/components/schemas/Date'
+        termination_date:
+          $ref: '#/components/schemas/Date'
+        salary_type:
+          type: string
+          enum: [daily, hourly, shift, monthly, piece, task]
+        salary_value:
+          $ref: '#/components/schemas/Money'
+        overtime_rate:
+          $ref: '#/components/schemas/Decimal'
+        status:
+          type: string
+          enum: [active, inactive, terminated, on_leave]
+        bank_account:
+          type: string
+        notes:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    EmployeeCreate:
+      type: object
+      required: [branch_id, employee_code, name, hire_date, salary_type, salary_value]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        employee_code:
+          type: string
+        name:
+          type: string
+        name_en:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        national_id:
+          type: string
+        position:
+          type: string
+        department:
+          type: string
+        hire_date:
+          $ref: '#/components/schemas/Date'
+        salary_type:
+          type: string
+          enum: [daily, hourly, shift, monthly, piece, task]
+        salary_value:
+          $ref: '#/components/schemas/Money'
+        overtime_rate:
+          $ref: '#/components/schemas/Decimal'
+        bank_account:
+          type: string
+        notes:
+          type: string
+    EmployeeUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        position:
+          type: string
+        department:
+          type: string
+        termination_date:
+          $ref: '#/components/schemas/Date'
+        salary_type:
+          type: string
+          enum: [daily, hourly, shift, monthly, piece, task]
+        salary_value:
+          $ref: '#/components/schemas/Money'
+        overtime_rate:
+          $ref: '#/components/schemas/Decimal'
+        status:
+          type: string
+          enum: [active, inactive, terminated, on_leave]
+        bank_account:
+          type: string
+        notes:
+          type: string
+
+    Attendance:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        date:
+          $ref: '#/components/schemas/Date'
+        check_in:
+          $ref: '#/components/schemas/DateTime'
+        check_out:
+          $ref: '#/components/schemas/DateTime'
+        break_start:
+          $ref: '#/components/schemas/DateTime'
+        break_end:
+          $ref: '#/components/schemas/DateTime'
+        status:
+          type: string
+          enum: [present, absent, late, early_leave, on_leave, holiday]
+        late_minutes:
+          type: integer
+        early_leave_minutes:
+          type: integer
+        overtime_minutes:
+          type: integer
+        notes:
+          type: string
+        recorded_by:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    AttendanceCreate:
+      type: object
+      required: [employee_id, date]
+      properties:
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        date:
+          $ref: '#/components/schemas/Date'
+        check_in:
+          $ref: '#/components/schemas/DateTime'
+        check_out:
+          $ref: '#/components/schemas/DateTime'
+        break_start:
+          $ref: '#/components/schemas/DateTime'
+        break_end:
+          $ref: '#/components/schemas/DateTime'
+        status:
+          type: string
+          enum: [present, absent, late, early_leave, on_leave, holiday]
+          default: present
+        notes:
+          type: string
+    AttendanceBulkCreate:
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceCreate'
+
+    LeaveRequest:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        leave_type:
+          type: string
+          enum: [annual, sick, emergency, maternity, paternity, unpaid, other]
+        start_date:
+          $ref: '#/components/schemas/Date'
+        end_date:
+          $ref: '#/components/schemas/Date'
+        days_count:
+          type: integer
+        reason:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, cancelled]
+        requested_at:
+          $ref: '#/components/schemas/DateTime'
+        reviewed_by:
+          $ref: '#/components/schemas/UUID'
+        reviewed_at:
+          $ref: '#/components/schemas/DateTime'
+        review_notes:
+          type: string
+
+    PayrollPeriod:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        start_date:
+          $ref: '#/components/schemas/Date'
+        end_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [draft, calculated, approved, paid, closed]
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    PayrollPeriodCreate:
+      type: object
+      required: [name, start_date, end_date]
+      properties:
+        name:
+          type: string
+        start_date:
+          $ref: '#/components/schemas/Date'
+        end_date:
+          $ref: '#/components/schemas/Date'
+
+    EmployeeWage:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        payroll_period_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        base_salary:
+          $ref: '#/components/schemas/Money'
+        work_days:
+          type: integer
+        present_days:
+          type: integer
+        absent_days:
+          type: integer
+        late_days:
+          type: integer
+        overtime_hours:
+          $ref: '#/components/schemas/Decimal'
+        overtime_amount:
+          $ref: '#/components/schemas/Money'
+        bonus_amount:
+          $ref: '#/components/schemas/Money'
+        allowance_amount:
+          $ref: '#/components/schemas/Money'
+        deduction_amount:
+          $ref: '#/components/schemas/Money'
+        advance_deduction:
+          $ref: '#/components/schemas/Money'
+        gross_salary:
+          $ref: '#/components/schemas/Money'
+        net_salary:
+          $ref: '#/components/schemas/Money'
+        calculated_at:
+          $ref: '#/components/schemas/DateTime'
+        calculated_by:
+          $ref: '#/components/schemas/UUID'
+        notes:
+          type: string
+
+    WagePayment:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        payroll_period_id:
+          $ref: '#/components/schemas/UUID'
+        amount:
+          $ref: '#/components/schemas/Money'
+        payment_method:
+          type: string
+          enum: [cash, bank_transfer, check, mobile_wallet, mixed]
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        reference:
+          type: string
+        notes:
+          type: string
+        paid_by:
+          $ref: '#/components/schemas/UUID'
+        paid_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+    WagePaymentCreate:
+      type: object
+      required: [employee_id, amount, payment_method]
+      properties:
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        payroll_period_id:
+          $ref: '#/components/schemas/UUID'
+        amount:
+          $ref: '#/components/schemas/Money'
+        payment_method:
+          type: string
+          enum: [cash, bank_transfer, check, mobile_wallet, mixed]
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        reference:
+          type: string
+        notes:
+          type: string
+
+    Advance:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        amount:
+          $ref: '#/components/schemas/Money'
+        reason:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, paid, deducted]
+        requested_at:
+          $ref: '#/components/schemas/DateTime'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        paid_by:
+          $ref: '#/components/schemas/UUID'
+        paid_at:
+          $ref: '#/components/schemas/DateTime'
+        deducted_from_payroll_period_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        notes:
+          type: string
+
+    # ============================================================
+    # PRODUCT & INVENTORY SCHEMAS
+    # ============================================================
+    Category:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        parent_id:
+          $ref: '#/components/schemas/UUID'
+        description:
+          type: string
+        image_url:
+          type: string
+        sort_order:
+          type: integer
+        is_active:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+    CategoryCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        parent_id:
+          $ref: '#/components/schemas/UUID'
+        description:
+          type: string
+        image_url:
+          type: string
+        sort_order:
+          type: integer
+
+    Unit:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        symbol:
+          type: string
+        base_unit_id:
+          $ref: '#/components/schemas/UUID'
+        conversion_factor:
+          $ref: '#/components/schemas/Decimal'
+        is_active:
+          type: boolean
+    UnitCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        name_en:
+          type: string
+        symbol:
+          type: string
+        base_unit_id:
+          $ref: '#/components/schemas/UUID'
+        conversion_factor:
+          $ref: '#/components/schemas/Decimal'
+
+    Brand:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        description:
+          type: string
+        logo_url:
+          type: string
+        is_active:
+          type: boolean
+
+    Product:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        category_id:
+          $ref: '#/components/schemas/UUID'
+        brand_id:
+          $ref: '#/components/schemas/UUID'
+        unit_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        sku:
+          type: string
+        barcode:
+          type: string
+        description:
+          type: string
+        image_url:
+          type: string
+        price_buy:
+          $ref: '#/components/schemas/Money'
+        price_sell:
+          $ref: '#/components/schemas/Money'
+        price_wholesale:
+          $ref: '#/components/schemas/Money'
+        price_min:
+          $ref: '#/components/schemas/Money'
+        stock_min:
+          $ref: '#/components/schemas/Decimal'
+        stock_max:
+          $ref: '#/components/schemas/Decimal'
+        track_expiry:
+          type: boolean
+        track_batch:
+          type: boolean
+        allow_negative_stock:
+          type: boolean
+        is_active:
+          type: boolean
+        is_composite:
+          type: boolean
+        valuation_method:
+          type: string
+          enum: [fifo, weighted_average, standard]
+        tax_rate:
+          $ref: '#/components/schemas/Decimal'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    ProductCreate:
+      type: object
+      required: [branch_id, unit_id, name, sku]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        category_id:
+          $ref: '#/components/schemas/UUID'
+        brand_id:
+          $ref: '#/components/schemas/UUID'
+        unit_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        sku:
+          type: string
+        barcode:
+          type: string
+        description:
+          type: string
+        image_url:
+          type: string
+        price_buy:
+          $ref: '#/components/schemas/Money'
+        price_sell:
+          $ref: '#/components/schemas/Money'
+        price_wholesale:
+          $ref: '#/components/schemas/Money'
+        price_min:
+          $ref: '#/components/schemas/Money'
+        stock_min:
+          $ref: '#/components/schemas/Decimal'
+        stock_max:
+          $ref: '#/components/schemas/Decimal'
+        track_expiry:
+          type: boolean
+        track_batch:
+          type: boolean
+        allow_negative_stock:
+          type: boolean
+        is_composite:
+          type: boolean
+        valuation_method:
+          type: string
+          enum: [fifo, weighted_average, standard]
+        tax_rate:
+          $ref: '#/components/schemas/Decimal'
+    ProductUpdate:
+      type: object
+      properties:
+        category_id:
+          $ref: '#/components/schemas/UUID'
+        brand_id:
+          $ref: '#/components/schemas/UUID'
+        unit_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        barcode:
+          type: string
+        description:
+          type: string
+        image_url:
+          type: string
+        price_buy:
+          $ref: '#/components/schemas/Money'
+        price_sell:
+          $ref: '#/components/schemas/Money'
+        price_wholesale:
+          $ref: '#/components/schemas/Money'
+        price_min:
+          $ref: '#/components/schemas/Money'
+        stock_min:
+          $ref: '#/components/schemas/Decimal'
+        stock_max:
+          $ref: '#/components/schemas/Decimal'
+        track_expiry:
+          type: boolean
+        track_batch:
+          type: boolean
+        allow_negative_stock:
+          type: boolean
+        is_active:
+          type: boolean
+        valuation_method:
+          type: string
+          enum: [fifo, weighted_average, standard]
+        tax_rate:
+          $ref: '#/components/schemas/Decimal'
+
+    ProductVariant:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        product_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        sku:
+          type: string
+        barcode:
+          type: string
+        attributes:
+          type: object
+        price_buy:
+          $ref: '#/components/schemas/Money'
+        price_sell:
+          $ref: '#/components/schemas/Money'
+        price_wholesale:
+          $ref: '#/components/schemas/Money'
+        image_url:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    Warehouse:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        address:
+          type: string
+        manager_id:
+          $ref: '#/components/schemas/UUID'
+        type:
+          type: string
+          enum: [main, sub, transit, damaged, return]
+        is_default:
+          type: boolean
+        is_active:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+    WarehouseCreate:
+      type: object
+      required: [branch_id, name]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        address:
+          type: string
+        manager_id:
+          $ref: '#/components/schemas/UUID'
+        type:
+          type: string
+          enum: [main, sub, transit, damaged, return]
+          default: main
+        is_default:
+          type: boolean
+
+    StockBalance:
+      type: object
+      properties:
+        product_id:
+          $ref: '#/components/schemas/UUID'
+        variant_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        batch_number:
+          type: string
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+        quantity:
+          $ref: '#/components/schemas/Decimal'
+        reserved_quantity:
+          $ref: '#/components/schemas/Decimal'
+        avg_cost:
+          $ref: '#/components/schemas/Decimal'
+        last_movement_at:
+          $ref: '#/components/schemas/DateTime'
+
+    StockMovement:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        product_id:
+          $ref: '#/components/schemas/UUID'
+        variant_id:
+          $ref: '#/components/schemas/UUID'
+        movement_type:
+          type: string
+        reference_type:
+          type: string
+        reference_id:
+          $ref: '#/components/schemas/UUID'
+        quantity:
+          $ref: '#/components/schemas/Decimal'
+        unit_cost:
+          $ref: '#/components/schemas/Decimal'
+        total_cost:
+          $ref: '#/components/schemas/Money'
+        batch_number:
+          type: string
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+        balance_before:
+          $ref: '#/components/schemas/Decimal'
+        balance_after:
+          $ref: '#/components/schemas/Decimal'
+        notes:
+          type: string
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    StockCount:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        count_type:
+          type: string
+          enum: [full, partial, cycle, spot, surprise]
+        status:
+          type: string
+          enum: [draft, in_progress, completed, approved, rejected, cancelled]
+        started_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_at:
+          $ref: '#/components/schemas/DateTime'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        notes:
+          type: string
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    StockCountCreate:
+      type: object
+      required: [branch_id, warehouse_id]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        count_type:
+          type: string
+          enum: [full, partial, cycle, spot, surprise]
+          default: full
+
+    StockCountItem:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        stock_count_id:
+          $ref: '#/components/schemas/UUID'
+        product_id:
+          $ref: '#/components/schemas/UUID'
+        variant_id:
+          $ref: '#/components/schemas/UUID'
+        batch_number:
+          type: string
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+        system_quantity:
+          $ref: '#/components/schemas/Decimal'
+        counted_quantity:
+          $ref: '#/components/schemas/Decimal'
+        difference:
+          $ref: '#/components/schemas/Decimal'
+        difference_value:
+          $ref: '#/components/schemas/Money'
+        variance_reason:
+          type: string
+        counted_by:
+          $ref: '#/components/schemas/UUID'
+        counted_at:
+          $ref: '#/components/schemas/DateTime'
+
+    StockTransfer:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        from_branch_id:
+          $ref: '#/components/schemas/UUID'
+        to_branch_id:
+          $ref: '#/components/schemas/UUID'
+        from_warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        to_warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        transfer_number:
+          type: string
+        status:
+          type: string
+          enum: [draft, pending_approval, approved, shipped, partial_received, received, rejected, cancelled]
+        requested_by:
+          $ref: '#/components/schemas/UUID'
+        requested_at:
+          $ref: '#/components/schemas/DateTime'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        shipped_by:
+          $ref: '#/components/schemas/UUID'
+        shipped_at:
+          $ref: '#/components/schemas/DateTime'
+        received_by:
+          $ref: '#/components/schemas/UUID'
+        received_at:
+          $ref: '#/components/schemas/DateTime'
+        notes:
+          type: string
+        from_notes:
+          type: string
+        to_notes:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    StockTransferCreate:
+      type: object
+      required: [from_branch_id, to_branch_id, from_warehouse_id, to_warehouse_id]
+      properties:
+        from_branch_id:
+          $ref: '#/components/schemas/UUID'
+        to_branch_id:
+          $ref: '#/components/schemas/UUID'
+        from_warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        to_warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        notes:
+          type: string
+
+    StockTransferItem:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        transfer_id:
+          $ref: '#/components/schemas/UUID'
+        product_id:
+          $ref: '#/components/schemas/UUID'
+        variant_id:
+          $ref: '#/components/schemas/UUID'
+        batch_number:
+          type: string
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+        requested_quantity:
+          $ref: '#/components/schemas/Decimal'
+        approved_quantity:
+          $ref: '#/components/schemas/Decimal'
+        shipped_quantity:
+          $ref: '#/components/schemas/Decimal'
+        received_quantity:
+          $ref: '#/components/schemas/Decimal'
+        damaged_quantity:
+          $ref: '#/components/schemas/Decimal'
+        lost_quantity:
+          $ref: '#/components/schemas/Decimal'
+        unit_cost:
+          $ref: '#/components/schemas/Decimal'
+        notes:
+          type: string
+
+    # ============================================================
+    # PURCHASING SCHEMAS
+    # ============================================================
+    Supplier:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        contact_person:
+          type: string
+        phone:
+          type: string
+        phone2:
+          type: string
+        email:
+          type: string
+        address:
+          type: string
+        tax_number:
+          type: string
+        commercial_register:
+          type: string
+        payment_terms:
+          type: integer
+        credit_limit:
+          $ref: '#/components/schemas/Money'
+        current_balance:
+          $ref: '#/components/schemas/Money'
+        notes:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    SupplierCreate:
+      type: object
+      required: [branch_id, name]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        contact_person:
+          type: string
+        phone:
+          type: string
+        phone2:
+          type: string
+        email:
+          type: string
+        address:
+          type: string
+        tax_number:
+          type: string
+        commercial_register:
+          type: string
+        payment_terms:
+          type: integer
+        credit_limit:
+          $ref: '#/components/schemas/Money'
+        notes:
+          type: string
+
+    PurchaseOrder:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        supplier_id:
+          $ref: '#/components/schemas/UUID'
+        order_number:
+          type: string
+        status:
+          type: string
+          enum: [draft, pending_approval, approved, sent, partial_received, received, cancelled, closed]
+        order_date:
+          $ref: '#/components/schemas/Date'
+        expected_date:
+          $ref: '#/components/schemas/Date'
+        subtotal:
+          $ref: '#/components/schemas/Money'
+        tax_amount:
+          $ref: '#/components/schemas/Money'
+        discount_amount:
+          $ref: '#/components/schemas/Money'
+        shipping_amount:
+          $ref: '#/components/schemas/Money'
+        total_amount:
+          $ref: '#/components/schemas/Money'
+        notes:
+          type: string
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    Purchase:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        supplier_id:
+          $ref: '#/components/schemas/UUID'
+        purchase_order_id:
+          $ref: '#/components/schemas/UUID'
+        invoice_number:
+          type: string
+        invoice_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [received, partial_returned, fully_returned, cancelled]
+        subtotal:
+          $ref: '#/components/schemas/Money'
+        tax_amount:
+          $ref: '#/components/schemas/Money'
+        discount_amount:
+          $ref: '#/components/schemas/Money'
+        shipping_amount:
+          $ref: '#/components/schemas/Money'
+        other_charges:
+          $ref: '#/components/schemas/Money'
+        total_amount:
+          $ref: '#/components/schemas/Money'
+        paid_amount:
+          $ref: '#/components/schemas/Money'
+        balance_amount:
+          $ref: '#/components/schemas/Money'
+        notes:
+          type: string
+        received_by:
+          $ref: '#/components/schemas/UUID'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # SALES SCHEMAS
+    # ============================================================
+    CustomerGroup:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        discount_percent:
+          $ref: '#/components/schemas/Decimal'
+        credit_limit:
+          $ref: '#/components/schemas/Money'
+        is_active:
+          type: boolean
+
+    Customer:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        customer_group_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        phone:
+          type: string
+        phone2:
+          type: string
+        email:
+          type: string
+        address:
+          type: string
+        tax_number:
+          type: string
+        credit_limit:
+          $ref: '#/components/schemas/Money'
+        current_balance:
+          $ref: '#/components/schemas/Money'
+        total_sales:
+          $ref: '#/components/schemas/Money'
+        total_paid:
+          $ref: '#/components/schemas/Money'
+        last_purchase_date:
+          $ref: '#/components/schemas/Date'
+        notes:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    CustomerCreate:
+      type: object
+      required: [branch_id, name]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        customer_group_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        code:
+          type: string
+        phone:
+          type: string
+        phone2:
+          type: string
+        email:
+          type: string
+        address:
+          type: string
+        tax_number:
+          type: string
+        credit_limit:
+          $ref: '#/components/schemas/Money'
+        notes:
+          type: string
+
+    Sale:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        customer_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        invoice_number:
+          type: string
+        sale_type:
+          type: string
+          enum: [cash, credit, mixed, layby]
+        status:
+          type: string
+          enum: [draft, suspended, completed, returned, partial_returned, cancelled, refunded]
+        sale_date:
+          $ref: '#/components/schemas/DateTime'
+        subtotal:
+          $ref: '#/components/schemas/Money'
+        tax_amount:
+          $ref: '#/components/schemas/Money'
+        discount_amount:
+          $ref: '#/components/schemas/Money'
+        total_amount:
+          $ref: '#/components/schemas/Money'
+        paid_amount:
+          $ref: '#/components/schemas/Money'
+        change_amount:
+          $ref: '#/components/schemas/Money'
+        balance_amount:
+          $ref: '#/components/schemas/Money'
+        cost_amount:
+          $ref: '#/components/schemas/Money'
+        gross_profit:
+          $ref: '#/components/schemas/Money'
+        notes:
+          type: string
+        idempotency_key:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+    SaleCreate:
+      type: object
+      required: [branch_id, warehouse_id, user_id, items]
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        customer_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        sale_type:
+          type: string
+          enum: [cash, credit, mixed, layby]
+          default: cash
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [product_id, quantity, unit_price]
+            properties:
+              product_id:
+                $ref: '#/components/schemas/UUID'
+              variant_id:
+                $ref: '#/components/schemas/UUID'
+              quantity:
+                $ref: '#/components/schemas/Decimal'
+              unit_price:
+                $ref: '#/components/schemas/Money'
+              tax_rate:
+                $ref: '#/components/schemas/Decimal'
+              discount_amount:
+                $ref: '#/components/schemas/Money'
+              batch_number:
+                type: string
+              expiry_date:
+                $ref: '#/components/schemas/Date'
+        payments:
+          type: array
+          items:
+            type: object
+            required: [payment_method, amount]
+            properties:
+              payment_method:
+                type: string
+                enum: [cash, card, bank_transfer, check, mobile_wallet, mixed]
+              amount:
+                $ref: '#/components/schemas/Money'
+              reference:
+                type: string
+        notes:
+          type: string
+        idempotency_key:
+          type: string
+
+    SaleItem:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sale_id:
+          $ref: '#/components/schemas/UUID'
+        product_id:
+          $ref: '#/components/schemas/UUID'
+        variant_id:
+          $ref: '#/components/schemas/UUID'
+        quantity:
+          $ref: '#/components/schemas/Decimal'
+        unit_price:
+          $ref: '#/components/schemas/Money'
+        tax_rate:
+          $ref: '#/components/schemas/Decimal'
+        discount_amount:
+          $ref: '#/components/schemas/Money'
+        line_total:
+          $ref: '#/components/schemas/Money'
+        unit_cost:
+          $ref: '#/components/schemas/Decimal'
+        total_cost:
+          $ref: '#/components/schemas/Money'
+        batch_number:
+          type: string
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+
+    Payment:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        customer_id:
+          $ref: '#/components/schemas/UUID'
+        supplier_id:
+          $ref: '#/components/schemas/UUID'
+        sale_id:
+          $ref: '#/components/schemas/UUID'
+        purchase_id:
+          $ref: '#/components/schemas/UUID'
+        payment_type:
+          type: string
+          enum: [sale_collection, purchase_payment, customer_advance, supplier_advance, expense, payroll, transfer, other]
+        payment_method:
+          type: string
+          enum: [cash, card, bank_transfer, check, mobile_wallet, mixed]
+        amount:
+          $ref: '#/components/schemas/Money'
+        reference:
+          type: string
+        notes:
+          type: string
+        received_by:
+          $ref: '#/components/schemas/UUID'
+        received_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    Return:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        warehouse_id:
+          $ref: '#/components/schemas/UUID'
+        sale_id:
+          $ref: '#/components/schemas/UUID'
+        customer_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        return_number:
+          type: string
+        return_date:
+          $ref: '#/components/schemas/DateTime'
+        status:
+          type: string
+          enum: [pending, approved, rejected, completed]
+        return_type:
+          type: string
+          enum: [refund, exchange, credit_note]
+        subtotal:
+          $ref: '#/components/schemas/Money'
+        tax_amount:
+          $ref: '#/components/schemas/Money'
+        total_amount:
+          $ref: '#/components/schemas/Money'
+        refund_method:
+          type: string
+          enum: [cash, card, bank_transfer, credit_note, original]
+        notes:
+          type: string
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # EXPENSES SCHEMAS
+    # ============================================================
+    ExpenseCategory:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        name_en:
+          type: string
+        parent_id:
+          $ref: '#/components/schemas/UUID'
+        is_active:
+          type: boolean
+
+    Expense:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        category_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        expense_number:
+          type: string
+        expense_date:
+          $ref: '#/components/schemas/Date'
+        amount:
+          $ref: '#/components/schemas/Money'
+        tax_amount:
+          $ref: '#/components/schemas/Money'
+        payment_method:
+          type: string
+          enum: [cash, card, bank_transfer, check, mobile_wallet]
+        vendor:
+          type: string
+        description:
+          type: string
+        receipt_url:
+          type: string
+        status:
+          type: string
+          enum: [draft, pending_approval, approved, rejected, paid]
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # CASH MANAGEMENT SCHEMAS
+    # ============================================================
+    CashRegister:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        code:
+          type: string
+        type:
+          type: string
+          enum: [pos, safe, bank, petty_cash, mobile]
+        currency:
+          type: string
+        opening_balance:
+          $ref: '#/components/schemas/Money'
+        current_balance:
+          $ref: '#/components/schemas/Money'
+        is_active:
+          type: boolean
+        notes:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    CashSession:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        shift_name:
+          type: string
+        opening_amount:
+          $ref: '#/components/schemas/Money'
+        expected_closing_amount:
+          $ref: '#/components/schemas/Money'
+        actual_closing_amount:
+          $ref: '#/components/schemas/Money'
+        difference:
+          $ref: '#/components/schemas/Money'
+        status:
+          type: string
+          enum: [open, closed, audit]
+        opened_at:
+          $ref: '#/components/schemas/DateTime'
+        closed_at:
+          $ref: '#/components/schemas/DateTime'
+        closed_by:
+          $ref: '#/components/schemas/UUID'
+        notes:
+          type: string
+
+    CashTransaction:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        cash_register_id:
+          $ref: '#/components/schemas/UUID'
+        cash_session_id:
+          $ref: '#/components/schemas/UUID'
+        transaction_type:
+          type: string
+        reference_type:
+          type: string
+        reference_id:
+          $ref: '#/components/schemas/UUID'
+        amount:
+          $ref: '#/components/schemas/Money'
+        balance_after:
+          $ref: '#/components/schemas/Money'
+        description:
+          type: string
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    CashTransfer:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        from_branch_id:
+          $ref: '#/components/schemas/UUID'
+        to_branch_id:
+          $ref: '#/components/schemas/UUID'
+        from_register_id:
+          $ref: '#/components/schemas/UUID'
+        to_register_id:
+          $ref: '#/components/schemas/UUID'
+        amount:
+          $ref: '#/components/schemas/Money'
+        status:
+          type: string
+          enum: [pending, approved, rejected, completed, cancelled]
+        requested_by:
+          $ref: '#/components/schemas/UUID'
+        requested_at:
+          $ref: '#/components/schemas/DateTime'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_by:
+          $ref: '#/components/schemas/UUID'
+        completed_at:
+          $ref: '#/components/schemas/DateTime'
+        notes:
+          type: string
+
+    # ============================================================
+    # ACCOUNTING SCHEMAS
+    # ============================================================
+    Account:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        name_en:
+          type: string
+        account_type:
+          type: string
+          enum: [asset, liability, equity, revenue, expense, cost_of_goods_sold]
+        parent_id:
+          $ref: '#/components/schemas/UUID'
+        is_control_account:
+          type: boolean
+        control_type:
+          type: string
+          enum: [customers, suppliers, inventory, cash, fixed_assets, payroll]
+        currency:
+          type: string
+        is_active:
+          type: boolean
+        description:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    JournalEntry:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        entry_number:
+          type: string
+        entry_date:
+          $ref: '#/components/schemas/Date'
+        reference_type:
+          type: string
+        reference_id:
+          $ref: '#/components/schemas/UUID'
+        description:
+          type: string
+        total_debit:
+          $ref: '#/components/schemas/Money'
+        total_credit:
+          $ref: '#/components/schemas/Money'
+        status:
+          type: string
+          enum: [draft, posted, reversed, cancelled]
+        posted_by:
+          $ref: '#/components/schemas/UUID'
+        posted_at:
+          $ref: '#/components/schemas/DateTime'
+        reversed_by:
+          $ref: '#/components/schemas/UUID'
+        reversed_at:
+          $ref: '#/components/schemas/DateTime'
+        reversal_reason:
+          type: string
+        created_by:
+          $ref: '#/components/schemas/UUID'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    JournalEntryLine:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        journal_entry_id:
+          $ref: '#/components/schemas/UUID'
+        account_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        customer_id:
+          $ref: '#/components/schemas/UUID'
+        supplier_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          $ref: '#/components/schemas/UUID'
+        description:
+          type: string
+        debit:
+          $ref: '#/components/schemas/Money'
+        credit:
+          $ref: '#/components/schemas/Money'
+        sort_order:
+          type: integer
+
+    # ============================================================
+    # NOTIFICATIONS SCHEMAS
+    # ============================================================
+    Notification:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        type:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        priority:
+          type: string
+          enum: [low, normal, high, critical]
+        reference_type:
+          type: string
+        reference_id:
+          $ref: '#/components/schemas/UUID'
+        action_url:
+          type: string
+        is_read:
+          type: boolean
+        read_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # AUDIT SCHEMAS
+    # ============================================================
+    AuditLog:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        action:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        old_values:
+          type: object
+        new_values:
+          type: object
+        ip_address:
+          type: string
+        user_agent:
+          type: string
+        success:
+          type: boolean
+        error_message:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # SYNC SCHEMAS
+    # ============================================================
+    SyncQueue:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        device_id:
+          type: string
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        entity_type:
+          type: string
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        operation:
+          type: string
+          enum: [create, update, delete]
+        payload:
+          type: object
+        idempotency_key:
+          type: string
+        status:
+          type: string
+          enum: [pending, processing, synced, failed, conflict]
+        retry_count:
+          type: integer
+        last_error:
+          type: string
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        processed_at:
+          $ref: '#/components/schemas/DateTime'
+
+    SyncConflict:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        sync_queue_id:
+          $ref: '#/components/schemas/UUID'
+        entity_type:
+          type: string
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        local_data:
+          type: object
+        server_data:
+          type: object
+        resolution_strategy:
+          type: string
+          enum: [server_wins, local_wins, merge, manual]
+        resolved_data:
+          type: object
+        resolved_by:
+          $ref: '#/components/schemas/UUID'
+        resolved_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # BACKUP SCHEMAS
+    # ============================================================
+    BackupRecord:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        backup_type:
+          type: string
+          enum: [full, incremental, schema_only, data_only]
+        storage_type:
+          type: string
+          enum: [local, cloud, both]
+        file_path:
+          type: string
+        file_size:
+          type: integer
+        checksum:
+          type: string
+        encryption_key_id:
+          type: string
+        status:
+          type: string
+          enum: [in_progress, completed, failed, corrupted]
+        started_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_at:
+          $ref: '#/components/schemas/DateTime'
+        error_message:
+          type: string
+        metadata:
+          type: object
+
+    # ============================================================
+    # SETTINGS SCHEMAS
+    # ============================================================
+    SystemSetting:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        organization_id:
+          $ref: '#/components/schemas/UUID'
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        setting_key:
+          type: string
+        setting_value:
+          type: object
+        setting_type:
+          type: string
+          enum: [string, number, boolean, json, encrypted]
+        description:
+          type: string
+        is_public:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ============================================================
+    # REPORTS & ANALYTICS SCHEMAS
+    # ============================================================
+    DashboardSummary:
+      type: object
+      properties:
+        total_sales:
+          $ref: '#/components/schemas/Money'
+        total_sales_today:
+          $ref: '#/components/schemas/Money'
+        total_sales_this_month:
+          $ref: '#/components/schemas/Money'
+        gross_profit:
+          $ref: '#/components/schemas/Money'
+        net_profit:
+          $ref: '#/components/schemas/Money'
+        total_expenses:
+          $ref: '#/components/schemas/Money'
+        inventory_value:
+          $ref: '#/components/schemas/Money'
+        cash_balances:
+          $ref: '#/components/schemas/Money'
+        customer_debts:
+          $ref: '#/components/schemas/Money'
+        supplier_debts:
+          $ref: '#/components/schemas/Money'
+        payroll_due:
+          $ref: '#/components/schemas/Money'
+        invoice_count:
+          type: integer
+        employee_count:
+          type: integer
+        low_stock_alerts:
+          type: integer
+        overdue_payments:
+          type: integer
+        recent_activities:
+          type: array
+          items:
+            type: object
+
+    BranchComparison:
+      type: object
+      properties:
+        branch_id:
+          $ref: '#/components/schemas/UUID'
+        branch_name:
+          type: string
+        sales:
+          $ref: '#/components/schemas/Money'
+        profit:
+          $ref: '#/components/schemas/Money'
+        expenses:
+          $ref: '#/components/schemas/Money'
+        inventory_value:
+          $ref: '#/components/schemas/Money'
+        cash_balance:
+          $ref: '#/components/schemas/Money'
+        customer_count:
+          type: integer
+        employee_count:
+          type: integer
+        top_products:
+          type: array
+          items:
+            type: object
+
+    SmartAnalytics:
+      type: object
+      properties:
+        stock_predictions:
+          type: array
+          items:
+            type: object
+            properties:
+              product_id:
+                $ref: '#/components/schemas/UUID'
+              product_name:
+                type: string
+              current_stock:
+                $ref: '#/components/schemas/Decimal'
+              predicted_days_remaining:
+                type: integer
+              suggested_reorder_qty:
+                $ref: '#/components/schemas/Decimal'
+        slow_moving_items:
+          type: array
+          items:
+            type: object
+        profit_margin_analysis:
+          type: array
+          items:
+            type: object
+        sales_anomalies:
+          type: array
+          items:
+            type: object
+        branch_performance:
+          type: array
+          items:
+            $ref: '#/components/schemas/BranchComparison'
+        employee_productivity:
+          type: array
+          items:
+            type: object
+        recurring_shortages:
+          type: array
+          items:
+            type: object
+        expense_trends:
+          type: array
+          items:
+            type: object
+        seasonal_patterns:
+          type: array
+          items:
+            type: object
+
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: User login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid refresh token
+
+  /auth/mfa/setup:
+    post:
+      tags: [auth]
+      summary: Setup MFA
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: MFA setup data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaSetupResponse'
+
+  /auth/mfa/verify:
+    post:
+      tags: [auth]
+      summary: Verify MFA code
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  pattern: '^\d{6}$'
+      responses:
+        '200':
+          description: MFA enabled
+
+  /auth/password/reset:
+    post:
+      tags: [auth]
+      summary: Request password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '200':
+          description: Reset email sent
+
+  /auth/password/reset/confirm:
+    post:
+      tags: [auth]
+      summary: Confirm password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+      responses:
+        '200':
+          description: Password reset successful
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Get current user profile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  /auth/change-password:
+    put:
+      tags: [auth]
+      summary: Change password
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+      responses:
+        '200':
+          description: Password changed
+
+  /organizations:
+    get:
+      tags: [organizations]
+      summary: List organizations (super admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+      responses:
+        '200':
+          description: List of organizations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [organizations]
+      summary: Create organization (super admin)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationCreate'
+      responses:
+        '201':
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+
+  /organizations/{id}:
+    get:
+      tags: [organizations]
+      summary: Get organization
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Organization details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+    put:
+      tags: [organizations]
+      summary: Update organization
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdate'
+      responses:
+        '200':
+          description: Organization updated
+
+  /branches:
+    get:
+      tags: [organizations]
+      summary: List branches
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+        - $ref: '#/components/schemas/Status'
+      responses:
+        '200':
+          description: List of branches
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [organizations]
+      summary: Create branch
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchCreate'
+      responses:
+        '201':
+          description: Branch created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+
+  /branches/{id}:
+    get:
+      tags: [organizations]
+      summary: Get branch
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Branch details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+    put:
+      tags: [organizations]
+      summary: Update branch
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchUpdate'
+      responses:
+        '200':
+          description: Branch updated
+
+  /branches/{id}/settings:
+    get:
+      tags: [organizations]
+      summary: Get branch settings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Branch settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BranchSettings'
+    put:
+      tags: [organizations]
+      summary: Update branch settings
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchSettings'
+      responses:
+        '200':
+          description: Settings updated
+
+  /roles:
+    get:
+      tags: [users]
+      summary: List roles
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+      responses:
+        '200':
+          description: List of roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [users]
+      summary: Create role
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleCreate'
+      responses:
+        '201':
+          description: Role created
+
+  /roles/{id}/permissions:
+    get:
+      tags: [users]
+      summary: Get role permissions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Role permissions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Permission'
+    post:
+      tags: [users]
+      summary: Add permission to role
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermissionCreate'
+      responses:
+        '201':
+          description: Permission added
+
+  /users:
+    get:
+      tags: [users]
+      summary: List users
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+        - $ref: '#/components/schemas/Status'
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [users]
+      summary: Create user
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  /users/{id}:
+    get:
+      tags: [users]
+      summary: Get user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+    put:
+      tags: [users]
+      summary: Update user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: User updated
+
+  /users/{id}/branches:
+    get:
+      tags: [users]
+      summary: Get user branch access
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: User branch access
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UUID'
+    post:
+      tags: [users]
+      summary: Grant branch access
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branch_id]
+              properties:
+                branch_id:
+                  $ref: '#/components/schemas/UUID'
+      responses:
+        '201':
+          description: Access granted
+
+  /employees:
+    get:
+      tags: [employees]
+      summary: List employees
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: List of employees
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [employees]
+      summary: Create employee
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmployeeCreate'
+      responses:
+        '201':
+          description: Employee created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Employee'
+
+  /employees/{id}:
+    get:
+      tags: [employees]
+      summary: Get employee
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Employee details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Employee'
+    put:
+      tags: [employees]
+      summary: Update employee
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmployeeUpdate'
+      responses:
+        '200':
+          description: Employee updated
+
+  /attendance:
+    get:
+      tags: [attendance]
+      summary: List attendance records
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Attendance records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [attendance]
+      summary: Record attendance
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+        - $ref: '#/components/schemas/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceCreate'
+      responses:
+        '201':
+          description: Attendance recorded
+
+  /attendance/bulk:
+    post:
+      tags: [attendance]
+      summary: Bulk record attendance
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceBulkCreate'
+      responses:
+        '201':
+          description: Attendance recorded
+
+  /payroll/periods:
+    get:
+      tags: [payroll]
+      summary: List payroll periods
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+      responses:
+        '200':
+          description: Payroll periods
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [payroll]
+      summary: Create payroll period
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayrollPeriodCreate'
+      responses:
+        '201':
+          description: Period created
+
+  /payroll/periods/{id}/calculate:
+    post:
+      tags: [payroll]
+      summary: Calculate wages for period
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Wages calculated
+
+  /payroll/periods/{id}/approve:
+    post:
+      tags: [payroll]
+      summary: Approve payroll period
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Period approved
+
+  /payroll/wages:
+    get:
+      tags: [payroll]
+      summary: List employee wages
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - name: payroll_period_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Employee wages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /payroll/payments:
+    get:
+      tags: [payroll]
+      summary: List wage payments
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Wage payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [payroll]
+      summary: Record wage payment
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+        - $ref: '#/components/schemas/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WagePaymentCreate'
+      responses:
+        '201':
+          description: Payment recorded
+
+  /advances:
+    get:
+      tags: [payroll]
+      summary: List advances
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Advances
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [payroll]
+      summary: Request advance
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [employee_id, amount]
+              properties:
+                employee_id:
+                  $ref: '#/components/schemas/UUID'
+                amount:
+                  $ref: '#/components/schemas/Money'
+                reason:
+                  type: string
+      responses:
+        '201':
+          description: Advance requested
+
+  /categories:
+    get:
+      tags: [products]
+      summary: List categories
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+      responses:
+        '200':
+          description: Categories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [products]
+      summary: Create category
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryCreate'
+      responses:
+        '201':
+          description: Category created
+
+  /units:
+    get:
+      tags: [products]
+      summary: List units
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Units
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [products]
+      summary: Create unit
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnitCreate'
+      responses:
+        '201':
+          description: Unit created
+
+  /products:
+    get:
+      tags: [products]
+      summary: List products
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+        - $ref: '#/components/schemas/BranchId'
+        - name: category_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Products
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [products]
+      summary: Create product
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreate'
+      responses:
+        '201':
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+
+  /products/{id}:
+    get:
+      tags: [products]
+      summary: Get product
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Product details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+    put:
+      tags: [products]
+      summary: Update product
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+      responses:
+        '200':
+          description: Product updated
+
+  /products/{id}/variants:
+    get:
+      tags: [products]
+      summary: List product variants
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Variants
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [products]
+      summary: Create variant
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, sku]
+              properties:
+                name:
+                  type: string
+                sku:
+                  type: string
+                barcode:
+                  type: string
+                attributes:
+                  type: object
+                price_buy:
+                  $ref: '#/components/schemas/Money'
+                price_sell:
+                  $ref: '#/components/schemas/Money'
+                price_wholesale:
+                  $ref: '#/components/schemas/Money'
+                image_url:
+                  type: string
+      responses:
+        '201':
+          description: Variant created
+
+  /warehouses:
+    get:
+      tags: [warehouses]
+      summary: List warehouses
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Warehouses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [warehouses]
+      summary: Create warehouse
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WarehouseCreate'
+      responses:
+        '201':
+          description: Warehouse created
+
+  /warehouses/{id}:
+    get:
+      tags: [warehouses]
+      summary: Get warehouse
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Warehouse details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Warehouse'
+
+  /stock/balances:
+    get:
+      tags: [inventory]
+      summary: List stock balances
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/BranchId'
+        - name: warehouse_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: product_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: low_stock_only
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Stock balances
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /stock/movements:
+    get:
+      tags: [inventory]
+      summary: List stock movements
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+        - name: product_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: movement_type
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Stock movements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /stock/counts:
+    get:
+      tags: [stock-counts]
+      summary: List stock counts
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Stock counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [stock-counts]
+      summary: Create stock count
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockCountCreate'
+      responses:
+        '201':
+          description: Stock count created
+
+  /stock/counts/{id}:
+    get:
+      tags: [stock-counts]
+      summary: Get stock count with items
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Stock count details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    $ref: '#/components/schemas/StockCount'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StockCountItem'
+
+  /stock/counts/{id}/items:
+    post:
+      tags: [stock-counts]
+      summary: Record count item
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, counted_quantity]
+              properties:
+                product_id:
+                  $ref: '#/components/schemas/UUID'
+                variant_id:
+                  $ref: '#/components/schemas/UUID'
+                batch_number:
+                  type: string
+                expiry_date:
+                  $ref: '#/components/schemas/Date'
+                counted_quantity:
+                  $ref: '#/components/schemas/Decimal'
+                variance_reason:
+                  type: string
+      responses:
+        '201':
+          description: Count item recorded
+
+  /stock/counts/{id}/approve:
+    post:
+      tags: [stock-counts]
+      summary: Approve stock count
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Count approved
+
+  /stock/transfers:
+    get:
+      tags: [stock-transfers]
+      summary: List stock transfers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Stock transfers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [stock-transfers]
+      summary: Create stock transfer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockTransferCreate'
+      responses:
+        '201':
+          description: Transfer created
+
+  /stock/transfers/{id}:
+    get:
+      tags: [stock-transfers]
+      summary: Get transfer with items
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Transfer details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transfer:
+                    $ref: '#/components/schemas/StockTransfer'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StockTransferItem'
+
+  /stock/transfers/{id}/approve:
+    post:
+      tags: [stock-transfers]
+      summary: Approve transfer
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Transfer approved
+
+  /stock/transfers/{id}/ship:
+    post:
+      tags: [stock-transfers]
+      summary: Ship transfer
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [item_id, shipped_quantity]
+                    properties:
+                      item_id:
+                        $ref: '#/components/schemas/UUID'
+                      shipped_quantity:
+                        $ref: '#/components/schemas/Decimal'
+      responses:
+        '200':
+          description: Transfer shipped
+
+  /stock/transfers/{id}/receive:
+    post:
+      tags: [stock-transfers]
+      summary: Receive transfer
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [item_id, received_quantity]
+                    properties:
+                      item_id:
+                        $ref: '#/components/schemas/UUID'
+                      received_quantity:
+                        $ref: '#/components/schemas/Decimal'
+                      damaged_quantity:
+                        $ref: '#/components/schemas/Decimal'
+                      lost_quantity:
+                        $ref: '#/components/schemas/Decimal'
+      responses:
+        '200':
+          description: Transfer received
+
+  /suppliers:
+    get:
+      tags: [suppliers]
+      summary: List suppliers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Suppliers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [suppliers]
+      summary: Create supplier
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierCreate'
+      responses:
+        '201':
+          description: Supplier created
+
+  /purchase-orders:
+    get:
+      tags: [purchasing]
+      summary: List purchase orders
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Purchase orders
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /purchases:
+    get:
+      tags: [purchasing]
+      summary: List purchases
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Purchases
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /customers:
+    get:
+      tags: [customers]
+      summary: List customers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Search'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Customers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [customers]
+      summary: Create customer
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerCreate'
+      responses:
+        '201':
+          description: Customer created
+
+  /sales:
+    get:
+      tags: [sales]
+      summary: List sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Sales
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [sales]
+      summary: Create sale (POS)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+        - $ref: '#/components/schemas/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaleCreate'
+      responses:
+        '201':
+          description: Sale created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sale'
+
+  /sales/{id}:
+    get:
+      tags: [sales]
+      summary: Get sale with items
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Sale details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sale:
+                    $ref: '#/components/schemas/Sale'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SaleItem'
+                  payments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Payment'
+
+  /sales/{id}/suspend:
+    post:
+      tags: [sales]
+      summary: Suspend sale
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Sale suspended
+
+  /sales/{id}/resume:
+    post:
+      tags: [sales]
+      summary: Resume suspended sale
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Sale resumed
+
+  /sales/suspended:
+    get:
+      tags: [sales]
+      summary: List suspended sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Suspended sales
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /returns:
+    get:
+      tags: [sales]
+      summary: List returns
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Returns
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /payments:
+    get:
+      tags: [sales]
+      summary: List payments
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /expenses:
+    get:
+      tags: [expenses]
+      summary: List expenses
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Expenses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [expenses]
+      summary: Create expense
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category_id, amount, payment_method]
+              properties:
+                category_id:
+                  $ref: '#/components/schemas/UUID'
+                cash_register_id:
+                  $ref: '#/components/schemas/UUID'
+                expense_date:
+                  $ref: '#/components/schemas/Date'
+                amount:
+                  $ref: '#/components/schemas/Money'
+                tax_amount:
+                  $ref: '#/components/schemas/Money'
+                payment_method:
+                  type: string
+                  enum: [cash, card, bank_transfer, check, mobile_wallet]
+                vendor:
+                  type: string
+                description:
+                  type: string
+                receipt_url:
+                  type: string
+      responses:
+        '201':
+          description: Expense created
+
+  /cash/registers:
+    get:
+      tags: [cash]
+      summary: List cash registers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Cash registers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [cash]
+      summary: Create cash register
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, code, type]
+              properties:
+                name:
+                  type: string
+                code:
+                  type: string
+                type:
+                  type: string
+                  enum: [pos, safe, bank, petty_cash, mobile]
+                currency:
+                  type: string
+                  default: EGP
+                opening_balance:
+                  $ref: '#/components/schemas/Money'
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Register created
+
+  /cash/sessions:
+    get:
+      tags: [cash]
+      summary: List cash sessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/BranchId'
+        - name: cash_register_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, closed, audit]
+      responses:
+        '200':
+          description: Cash sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [cash]
+      summary: Open cash session
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cash_register_id, opening_amount]
+              properties:
+                cash_register_id:
+                  $ref: '#/components/schemas/UUID'
+                shift_name:
+                  type: string
+                opening_amount:
+                  $ref: '#/components/schemas/Money'
+      responses:
+        '201':
+          description: Session opened
+
+  /cash/sessions/{id}/close:
+    post:
+      tags: [cash]
+      summary: Close cash session
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actual_closing_amount]
+              properties:
+                actual_closing_amount:
+                  $ref: '#/components/schemas/Money'
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: Session closed
+
+  /cash/transactions:
+    get:
+      tags: [cash]
+      summary: List cash transactions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+        - name: cash_register_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Cash transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /cash/transfers:
+    get:
+      tags: [cash]
+      summary: List cash transfers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/Status'
+      responses:
+        '200':
+          description: Cash transfers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [cash]
+      summary: Create cash transfer
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from_branch_id, to_branch_id, from_register_id, to_register_id, amount]
+              properties:
+                from_branch_id:
+                  $ref: '#/components/schemas/UUID'
+                to_branch_id:
+                  $ref: '#/components/schemas/UUID'
+                from_register_id:
+                  $ref: '#/components/schemas/UUID'
+                to_register_id:
+                  $ref: '#/components/schemas/UUID'
+                amount:
+                  $ref: '#/components/schemas/Money'
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Transfer created
+
+  /accounting/accounts:
+    get:
+      tags: [accounting]
+      summary: List accounts (chart of accounts)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Chart of accounts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [accounting]
+      summary: Create account
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, account_type]
+              properties:
+                code:
+                  type: string
+                name:
+                  type: string
+                name_en:
+                  type: string
+                account_type:
+                  type: string
+                  enum: [asset, liability, equity, revenue, expense, cost_of_goods_sold]
+                parent_id:
+                  $ref: '#/components/schemas/UUID'
+                is_control_account:
+                  type: boolean
+                control_type:
+                  type: string
+                  enum: [customers, suppliers, inventory, cash, fixed_assets, payroll]
+                currency:
+                  type: string
+                  default: EGP
+                description:
+                  type: string
+      responses:
+        '201':
+          description: Account created
+
+  /accounting/journal-entries:
+    get:
+      tags: [accounting]
+      summary: List journal entries
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/Status'
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Journal entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [accounting]
+      summary: Create journal entry
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entry_date, lines]
+              properties:
+                entry_date:
+                  $ref: '#/components/schemas/Date'
+                reference_type:
+                  type: string
+                reference_id:
+                  $ref: '#/components/schemas/UUID'
+                description:
+                  type: string
+                lines:
+                  type: array
+                  minItems: 2
+                  items:
+                    type: object
+                    required: [account_id, debit, credit]
+                    properties:
+                      account_id:
+                        $ref: '#/components/schemas/UUID'
+                      branch_id:
+                        $ref: '#/components/schemas/UUID'
+                      customer_id:
+                        $ref: '#/components/schemas/UUID'
+                      supplier_id:
+                        $ref: '#/components/schemas/UUID'
+                      employee_id:
+                        $ref: '#/components/schemas/UUID'
+                      description:
+                        type: string
+                      debit:
+                        $ref: '#/components/schemas/Money'
+                      credit:
+                        $ref: '#/components/schemas/Money'
+                      sort_order:
+                        type: integer
+      responses:
+        '201':
+          description: Journal entry created
+
+  /accounting/journal-entries/{id}/post:
+    post:
+      tags: [accounting]
+      summary: Post journal entry
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Entry posted
+
+  /reports/dashboard:
+    get:
+      tags: [reports]
+      summary: Executive dashboard summary
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [today, yesterday, last_7_days, this_month, last_month, custom]
+            default: today
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+      responses:
+        '200':
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+
+  /reports/branch-comparison:
+    get:
+      tags: [reports]
+      summary: Compare branch performance
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [today, yesterday, last_7_days, this_month, last_month, custom]
+            default: this_month
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+      responses:
+        '200':
+          description: Branch comparison
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BranchComparison'
+
+  /reports/sales:
+    get:
+      tags: [reports]
+      summary: Sales report
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+        - name: group_by
+          in: query
+          schema:
+            type: string
+            enum: [day, week, month, product, customer, user]
+      responses:
+        '200':
+          description: Sales report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /reports/inventory:
+    get:
+      tags: [reports]
+      summary: Inventory report
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+        - name: warehouse_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: low_stock_only
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Inventory report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /reports/profit-loss:
+    get:
+      tags: [reports]
+      summary: Profit & Loss statement
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+      responses:
+        '200':
+          description: P&L statement
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revenue:
+                    $ref: '#/components/schemas/Money'
+                  cogs:
+                    $ref: '#/components/schemas/Money'
+                  gross_profit:
+                    $ref: '#/components/schemas/Money'
+                  expenses:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        category:
+                          type: string
+                        amount:
+                          $ref: '#/components/schemas/Money'
+                  net_profit:
+                    $ref: '#/components/schemas/Money'
+
+  /analytics/smart:
+    get:
+      tags: [reports]
+      summary: Smart Business Intelligence
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Smart analytics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmartAnalytics'
+
+  /notifications:
+    get:
+      tags: [notifications]
+      summary: List notifications
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - name: is_read
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /notifications/{id}/read:
+    post:
+      tags: [notifications]
+      summary: Mark notification as read
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Notification marked read
+
+  /notifications/read-all:
+    post:
+      tags: [notifications]
+      summary: Mark all as read
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: All marked read
+
+  /audit/logs:
+    get:
+      tags: [audit]
+      summary: List audit logs
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+        - $ref: '#/components/schemas/DateFrom'
+        - $ref: '#/components/schemas/DateTo'
+        - $ref: '#/components/schemas/BranchId'
+        - name: user_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: entity_type
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Audit logs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /sync/queue:
+    get:
+      tags: [sync]
+      summary: Get pending sync items
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: device_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, processing, synced, failed, conflict]
+      responses:
+        '200':
+          description: Sync queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [sync]
+      summary: Push sync items from client
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, items]
+              properties:
+                device_id:
+                  type: string
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [entity_type, entity_id, operation, payload, idempotency_key]
+                    properties:
+                      entity_type:
+                        type: string
+                      entity_id:
+                        $ref: '#/components/schemas/UUID'
+                      operation:
+                        type: string
+                        enum: [create, update, delete]
+                      payload:
+                        type: object
+                      idempotency_key:
+                        type: string
+      responses:
+        '200':
+          description: Sync processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  synced:
+                    type: array
+                    items:
+                      type: string
+                  conflicts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SyncConflict'
+
+  /sync/conflicts:
+    get:
+      tags: [sync]
+      summary: List sync conflicts
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+      responses:
+        '200':
+          description: Conflicts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+
+  /sync/conflicts/{id}/resolve:
+    post:
+      tags: [sync]
+      summary: Resolve sync conflict
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution_strategy]
+              properties:
+                resolution_strategy:
+                  type: string
+                  enum: [server_wins, local_wins, merge, manual]
+                resolved_data:
+                  type: object
+      responses:
+        '200':
+          description: Conflict resolved
+
+  /backup:
+    get:
+      tags: [backup]
+      summary: List backups
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/Page'
+        - $ref: '#/components/schemas/Limit'
+      responses:
+        '200':
+          description: Backups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    post:
+      tags: [backup]
+      summary: Create backup
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [backup_type, storage_type]
+              properties:
+                backup_type:
+                  type: string
+                  enum: [full, incremental, schema_only, data_only]
+                storage_type:
+                  type: string
+                  enum: [local, cloud, both]
+      responses:
+        '201':
+          description: Backup started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRecord'
+
+  /backup/{id}/restore:
+    post:
+      tags: [backup]
+      summary: Restore from backup
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: Restore initiated
+
+  /settings:
+    get:
+      tags: [settings]
+      summary: List settings
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+    put:
+      tags: [settings]
+      summary: Update setting
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/schemas/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setting_key, setting_value, setting_type]
+              properties:
+                setting_key:
+                  type: string
+                setting_value:
+                  type: object
+                setting_type:
+                  type: string
+                  enum: [string, number, boolean, json, encrypted]
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Setting updated
